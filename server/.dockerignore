@@ -1,0 +1,4 @@
+# Only the startup SQL is needed, not the database files in volumes/
+*
+!init.sql
+!data1.sql

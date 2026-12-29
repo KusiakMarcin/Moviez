@@ -8,6 +8,11 @@ services:
       - pgdata:/var/lib/postgresql
     ports:
       - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d Moviez_Database"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
 
   zookeeper:
@@ -21,6 +26,17 @@ services:
   broker:
     image: confluentinc/cp-kafka:7.0.0
     container_name: broker
+    # After an unclean stop, Zookeeper remembers the old broker for a few seconds and
+    # Kafka would exit with NodeExists, so wait until that record is gone
+    command:
+      - bash
+      - -c
+      - |
+        until zookeeper-shell zookeeper:2181 ls /brokers/ids 2>&1 | grep -qE '^\[\]|Node does not exist'; do
+          echo "Waiting for Zookeeper to be ready and forget the old broker..."
+          sleep 2
+        done
+        exec /etc/confluent/docker/run
     ports:
       - "9092:9092"
     depends_on:
@@ -33,13 +49,19 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server broker:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
 
 
   keycloak:
     image: keycloak/keycloak:26.7
     container_name: keycloak
     depends_on:
-      - postgres18
+      postgres18:
+        condition: service_healthy
     environment:
       # Tell Keycloak to use Postgres instead of in-memory H2
       KC_DB: postgres
@@ -60,9 +82,57 @@ services:
       - ./themes:/opt/keycloak/themes
     command:
       start-dev
+
+
+  api:
+    build:
+      context: ./api/Moviez
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres18:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    env_file:
+      - ./api/Moviez/.env
+    environment:
+      # Inside Docker, services reach each other by service name, not localhost
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres18:5432/Moviez_Database
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: broker:29092
+      # Tokens are issued for localhost:8080 (the browser's address), so the issuer
+      # stays as in application.yml and only the signing keys are fetched internally
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/myrealm/protocol/openid-connect/certs
+    # "docker compose up --watch" rebuilds the API when its code changes
+    develop:
+      watch:
+        - action: rebuild
+          path: ./api/Moviez/src
+        - action: rebuild
+          path: ./api/Moviez/pom.xml
+
+
+  client:
+    build:
+      context: ./client/my-app
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+    # "docker compose up --watch" copies client edits into the container for live reload
+    develop:
+      watch:
+        - action: sync
+          path: ./client/my-app/src
+          target: /app/src
+        - action: sync
+          path: ./client/my-app/public
+          target: /app/public
+        - action: rebuild
+          path: ./client/my-app/package-lock.json
+
+
 volumes:
   pgdata:
-
-
-
-   

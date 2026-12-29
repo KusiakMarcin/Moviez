@@ -1,0 +1,4 @@
+# Only pom.xml and src are needed. Secrets are passed in by docker-compose.
+*
+!pom.xml
+!src

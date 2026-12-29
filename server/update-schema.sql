@@ -1,4 +1,5 @@
 -- 1. Safely remove old custom tables (CASCADE handles foreign key dependencies)
+DROP TABLE IF EXISTS KafkaEvents CASCADE;
 DROP TABLE IF EXISTS Payments CASCADE;
 DROP TABLE IF EXISTS Tickets CASCADE;
 DROP TABLE IF EXISTS Showings CASCADE;
@@ -24,7 +25,14 @@ CREATE TABLE Cinemas (
     CinemaId serial PRIMARY KEY,
     Name varchar(100) NOT NULL,
     City varchar(100) NOT NULL,
-    Address varchar(255) NOT NULL
+    Address varchar(255) NOT NULL,
+    Latitude double precision,
+    Longitude double precision,
+    CONSTRAINT chk_cinemas_coordinates CHECK (
+        (Latitude IS NULL AND Longitude IS NULL)
+        OR (Latitude IS NOT NULL AND Longitude IS NOT NULL
+            AND Latitude BETWEEN -90 AND 90 AND Longitude BETWEEN -180 AND 180)
+    )
 );
 
 CREATE TABLE Showings (
@@ -56,3 +64,22 @@ CREATE TABLE Payments (
     PaymentDate timestamp DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_Tickets FOREIGN KEY (TicketId) REFERENCES Tickets(TicketId)
 );
+
+-- One row per Kafka message received, with the result of processing it.
+-- Payload is text, not jsonb, so malformed messages can be recorded too.
+-- Topic/partition/offset is not unique: offsets restart if the broker is recreated.
+CREATE TABLE KafkaEvents (
+    EventId bigserial PRIMARY KEY,
+    Topic varchar(249) NOT NULL,
+    PartitionNumber integer NOT NULL,
+    MessageOffset bigint NOT NULL,
+    MessageKey varchar(255), -- PayU external order ID for payment-notifications
+    Payload text,
+    Status varchar(20) NOT NULL DEFAULT 'RECEIVED',
+    ErrorMessage text,
+    ReceivedAt timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ProcessedAt timestamptz,
+    CONSTRAINT chk_kafkaevents_status CHECK (Status IN ('RECEIVED', 'PROCESSED', 'FAILED'))
+);
+
+CREATE INDEX idx_kafkaevents_messagekey ON KafkaEvents (MessageKey);

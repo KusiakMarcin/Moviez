@@ -31,18 +31,18 @@ public class PaymentConsumer {
 
             List<Ticket> tickets = ticketRepository.findByPayuOrderId(event.getExtOrderId());
 
-            if ("COMPLETED".equals(event.getStatus())) {
+            if ("PAID".equals(event.getStatus())) {
                 for (Ticket ticket : tickets) {
                     ticket.setStatus("PAID");
                     ticketRepository.save(ticket);
                 }
                 System.out.println("Success: Tickets updated to PAID!");
-            } else if ("CANCELED".equals(event.getStatus())) {
+            } else if ("CANCELLED".equals(event.getStatus())) {
                 for (Ticket ticket : tickets) {
-                    ticket.setStatus("CANCELED");
+                    ticket.setStatus("CANCELLED");
                     ticketRepository.save(ticket);
                 }
-                System.out.println("Notice: Tickets marked CANCELED.");
+                System.out.println("Notice: Tickets marked CANCELLED.");
             }
         } catch (Exception e) {
             e.printStackTrace();
